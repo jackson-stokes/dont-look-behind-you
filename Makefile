@@ -1,5 +1,8 @@
-# Don't Look Behind You: build, tests, sanitizers, boundary check.
+# Don't Look Behind You: build, tests, sanitizers, valgrind, boundary check.
 # `make asan` re-runs this Makefile with BUILD=build/asan and sanitizer flags.
+# `make memcheck` runs valgrind over the plain build (never build/asan): the unit
+# tests, the supervised tree and the capture binaries (tests/memcheck_e2e.sh).
+# It needs valgrind installed and is not part of `make test`.
 
 CC       ?= gcc
 AR       ?= ar
@@ -52,7 +55,7 @@ REMOTE_DIR ?= dlby-src
 # it on, since the Pi's copy has no .git.
 VERSION ?= $(shell git -c safe.directory='*' describe --always --dirty 2>/dev/null || echo unknown)
 
-.PHONY: all test asan check-boundary run-tests clean install deploy FORCE
+.PHONY: all test asan memcheck check-boundary run-tests clean install deploy FORCE
 
 all: $(LIB) $(BINS) $(TESTS)
 
@@ -154,6 +157,9 @@ test: check-boundary run-tests
 
 asan:
 	$(MAKE) BUILD=build/asan EXTRA_CFLAGS="$(ASAN_FLAGS)" run-tests
+
+memcheck: $(TESTS) $(BINS)
+	@sh tests/memcheck_e2e.sh $(BUILD)
 
 # DESIGN.md §8: the product makes no network calls. Each fixture must be caught,
 # so a broken checker can't pass silently.

@@ -91,7 +91,7 @@ static void test_write_dump(void)
 	char dir[] = "/tmp/dlby-lathist-XXXXXX", path[256], line[128];
 	unsigned long long lo, hi, cnt, total = 0;
 	FILE *f;
-	int k;
+	int k, ro;
 
 	lathist_init(&h);
 	for (k = 0; k < 500; k++)
@@ -114,7 +114,12 @@ static void test_write_dump(void)
 	CHECK(unlink(path) == 0 && rmdir(dir) == 0);
 	errno = 0;
 	CHECK(lathist_dump(&h, "/nonexistent-dir", "alert", "x") == -1 && errno == ENOENT);
-	CHECK(lathist_write(&h, -1, "x") == -1 && errno == EBADF);
+	/* A real fd that can't be written: write() fails EBADF, and valgrind has
+	 * no invalid fd to flag (it does for -1). */
+	ro = open("/dev/null", O_RDONLY | O_CLOEXEC);
+	CHECK(ro >= 0);
+	CHECK(lathist_write(&h, ro, "x") == -1 && errno == EBADF);
+	CHECK(close(ro) == 0);
 }
 
 int main(void)
