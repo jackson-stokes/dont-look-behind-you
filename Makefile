@@ -3,6 +3,9 @@
 # `make memcheck` runs valgrind over the plain build (never build/asan): the unit
 # tests, the supervised tree and the capture binaries (tests/memcheck_e2e.sh).
 # It needs valgrind installed and is not part of `make test`.
+# `make soakcheck` is the 1 h miniature of the 48 h soak (tools/soakcheck.sh;
+# SENSORS=real on the Pi, see docs/SOAK.md). tests/soak_e2e.sh runs a 1-minute
+# one in `make test`. Both need python3 for tools/soak-check.py.
 
 CC       ?= gcc
 AR       ?= ar
@@ -43,7 +46,8 @@ PRODUCT := $(BUILD)/dlby-super $(BUILD)/store $(BUILD)/fuse-hub $(BUILD)/cap-rad
 	$(BUILD)/cap-sonar $(BUILD)/alert
 
 BINS := $(PRODUCT) $(BUILD)/tools/fake-sensors $(BUILD)/tools/fake-child \
-	$(BUILD)/tools/dlby-logcat $(BUILD)/tools/fake-ld2451 $(BUILD)/tools/send-alert
+	$(BUILD)/tools/dlby-logcat $(BUILD)/tools/fake-ld2451 $(BUILD)/tools/send-alert \
+	$(BUILD)/tools/dlby-stamp
 
 TEST_SRC := $(wildcard tests/test_*.c)
 TESTS    := $(TEST_SRC:tests/%.c=$(BUILD)/tests/%)
@@ -55,7 +59,7 @@ REMOTE_DIR ?= dlby-src
 # it on, since the Pi's copy has no .git.
 VERSION ?= $(shell git -c safe.directory='*' describe --always --dirty 2>/dev/null || echo unknown)
 
-.PHONY: all test asan memcheck check-boundary run-tests clean install deploy FORCE
+.PHONY: all test asan memcheck soakcheck check-boundary run-tests clean install deploy FORCE
 
 all: $(LIB) $(BINS) $(TESTS)
 
@@ -151,6 +155,7 @@ run-tests: $(TESTS) $(BINS)
 	@echo "== tests/report_e2e.sh"; sh tests/report_e2e.sh $(BUILD)
 	@echo "== tests/alert_e2e.sh"; sh tests/alert_e2e.sh $(BUILD)
 	@echo "== tests/sched_e2e.sh"; sh tests/sched_e2e.sh $(BUILD)
+	@echo "== tests/soak_e2e.sh"; sh tests/soak_e2e.sh $(BUILD)
 	@echo "all tests passed ($(BUILD))"
 
 test: check-boundary run-tests
@@ -160,6 +165,9 @@ asan:
 
 memcheck: $(TESTS) $(BINS)
 	@sh tests/memcheck_e2e.sh $(BUILD)
+
+soakcheck: $(BINS)
+	@sh tools/soakcheck.sh $(BUILD)
 
 # DESIGN.md §8: the product makes no network calls. Each fixture must be caught,
 # so a broken checker can't pass silently.
