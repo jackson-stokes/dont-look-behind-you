@@ -1,5 +1,8 @@
-# Don't Look Behind You: build, tests, sanitizers, boundary check.
+# Don't Look Behind You: build, tests, sanitizers, valgrind, boundary check.
 # `make asan` re-runs this Makefile with BUILD=build/asan and sanitizer flags.
+# `make memcheck` runs valgrind over the plain build (never build/asan): the unit
+# tests, the supervised tree and the capture binaries (tests/memcheck_e2e.sh).
+# It needs valgrind installed and is not part of `make test`.
 
 CC       ?= gcc
 AR       ?= ar
@@ -28,16 +31,19 @@ SUPER_LIB := $(BUILD)/libdlby_super.a
 CAP_HDR := $(wildcard src/capture/*.h)
 CAP_LIB := $(BUILD)/libdlby_capture.a
 
-APP_HDR  := $(COMMON_HDR) $(HUB_HDR) $(STORE_HDR) $(SUPER_HDR) $(CAP_HDR)
-APP_INC  := -Isrc/hub -Isrc/store -Isrc/super -Isrc/capture
-APP_LIBS := $(HUB_LIB) $(STORE_LIB) $(SUPER_LIB) $(CAP_LIB) $(LIB)
+ALERT_HDR := $(wildcard src/alert/*.h)
+ALERT_LIB := $(BUILD)/libdlby_alert.a
+
+APP_HDR  := $(COMMON_HDR) $(HUB_HDR) $(STORE_HDR) $(SUPER_HDR) $(CAP_HDR) $(ALERT_HDR)
+APP_INC  := -Isrc/hub -Isrc/store -Isrc/super -Isrc/capture -Isrc/alert
+APP_LIBS := $(HUB_LIB) $(STORE_LIB) $(SUPER_LIB) $(CAP_LIB) $(ALERT_LIB) $(LIB)
 
 # Deployed to the Pi by `make install`.
 PRODUCT := $(BUILD)/dlby-super $(BUILD)/store $(BUILD)/fuse-hub $(BUILD)/cap-radar \
-	$(BUILD)/cap-sonar
+	$(BUILD)/cap-sonar $(BUILD)/alert
 
 BINS := $(PRODUCT) $(BUILD)/tools/fake-sensors $(BUILD)/tools/fake-child \
-	$(BUILD)/tools/dlby-logcat $(BUILD)/tools/fake-ld2451
+	$(BUILD)/tools/dlby-logcat $(BUILD)/tools/fake-ld2451 $(BUILD)/tools/send-alert
 
 TEST_SRC := $(wildcard tests/test_*.c)
 TESTS    := $(TEST_SRC:tests/%.c=$(BUILD)/tests/%)
@@ -45,7 +51,11 @@ TESTS    := $(TEST_SRC:tests/%.c=$(BUILD)/tests/%)
 PREFIX     ?= /opt/dlby
 REMOTE_DIR ?= dlby-src
 
-.PHONY: all test asan check-boundary run-tests clean install deploy
+# The build's git version, logged in dlby-super's start line. `make deploy` passes
+# it on, since the Pi's copy has no .git.
+VERSION ?= $(shell git -c safe.directory='*' describe --always --dirty 2>/dev/null || echo unknown)
+
+.PHONY: all test asan memcheck check-boundary run-tests clean install deploy FORCE
 
 all: $(LIB) $(BINS) $(TESTS)
 
@@ -61,7 +71,7 @@ $(BUILD)/hub/%.o: src/hub/%.c $(HUB_HDR) $(COMMON_HDR)
 	$(CC) $(CPPFLAGS) -Isrc/hub $(ALL_CFLAGS) -c -o $@ $<
 
 # fuse-hub's testable parts (everything but main), linked into the unit tests.
-$(HUB_LIB): $(BUILD)/hub/health.o
+$(HUB_LIB): $(BUILD)/hub/health.o $(BUILD)/hub/fuse.o
 	$(AR) rcs $@ $^
 
 $(BUILD)/fuse-hub: $(BUILD)/hub/fuse-hub.o $(HUB_LIB) $(LIB)
@@ -79,12 +89,19 @@ $(STORE_LIB): $(BUILD)/obj/store/record.o $(BUILD)/obj/store/seglog.o
 $(BUILD)/store: $(BUILD)/obj/store/store.o $(STORE_LIB) $(LIB)
 	$(CC) $(ALL_CFLAGS) -o $@ $^
 
-$(BUILD)/obj/super/%.o: src/super/%.c $(SUPER_HDR) $(COMMON_HDR)
+# Rewritten only when the version changes, so it rebuilds dlby-super only then.
+$(BUILD)/version.h: FORCE
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) -Isrc/super $(ALL_CFLAGS) -c -o $@ $<
+	@echo '#define DLBY_VERSION "$(VERSION)"' > $@.tmp
+	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
+
+$(BUILD)/obj/super/%.o: src/super/%.c $(SUPER_HDR) $(COMMON_HDR) $(BUILD)/version.h
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -Isrc/super -I$(BUILD) $(ALL_CFLAGS) -c -o $@ $<
 
 # dlby-super's testable parts (everything but main), linked into the unit tests.
-$(SUPER_LIB): $(BUILD)/obj/super/supervise.o $(BUILD)/obj/super/notify.o
+$(SUPER_LIB): $(BUILD)/obj/super/supervise.o $(BUILD)/obj/super/notify.o \
+	$(BUILD)/obj/super/procstat.o
 	$(AR) rcs $@ $^
 
 $(BUILD)/dlby-super: $(BUILD)/obj/super/dlby-super.o $(SUPER_LIB) $(LIB)
@@ -106,6 +123,17 @@ $(BUILD)/cap-radar: $(BUILD)/obj/capture/cap-radar.o $(CAP_LIB) $(LIB)
 $(BUILD)/cap-sonar: $(BUILD)/obj/capture/cap-sonar.o $(CAP_LIB) $(LIB)
 	$(CC) $(ALL_CFLAGS) -o $@ $^
 
+$(BUILD)/obj/alert/%.o: src/alert/%.c $(ALERT_HDR) $(COMMON_HDR)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -Isrc/alert $(ALL_CFLAGS) -c -o $@ $<
+
+# alert's testable parts (everything but main), linked into the unit tests.
+$(ALERT_LIB): $(BUILD)/obj/alert/pattern.o
+	$(AR) rcs $@ $^
+
+$(BUILD)/alert: $(BUILD)/obj/alert/alert.o $(ALERT_LIB) $(LIB)
+	$(CC) $(ALL_CFLAGS) -o $@ $^
+
 $(BUILD)/tools/%: tools/%.c $(APP_HDR) $(APP_LIBS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(APP_INC) $(ALL_CFLAGS) -o $@ $< $(APP_LIBS)
@@ -120,12 +148,18 @@ run-tests: $(TESTS) $(BINS)
 	@echo "== tests/store_e2e.sh"; sh tests/store_e2e.sh $(BUILD)
 	@echo "== tests/super_e2e.sh"; sh tests/super_e2e.sh $(BUILD)
 	@echo "== tests/capture_e2e.sh"; sh tests/capture_e2e.sh $(BUILD)
+	@echo "== tests/report_e2e.sh"; sh tests/report_e2e.sh $(BUILD)
+	@echo "== tests/alert_e2e.sh"; sh tests/alert_e2e.sh $(BUILD)
+	@echo "== tests/sched_e2e.sh"; sh tests/sched_e2e.sh $(BUILD)
 	@echo "all tests passed ($(BUILD))"
 
 test: check-boundary run-tests
 
 asan:
 	$(MAKE) BUILD=build/asan EXTRA_CFLAGS="$(ASAN_FLAGS)" run-tests
+
+memcheck: $(TESTS) $(BINS)
+	@sh tests/memcheck_e2e.sh $(BUILD)
 
 # DESIGN.md §8: the product makes no network calls. Each fixture must be caught,
 # so a broken checker can't pass silently.
@@ -152,7 +186,8 @@ install: $(PRODUCT)
 deploy:
 	@test -n "$(PI)" || { echo "usage: make deploy PI=pi@<host>"; exit 64; }
 	rsync -a --delete --exclude build --exclude .git --exclude .idea ./ $(PI):$(REMOTE_DIR)/
-	ssh $(PI) 'set -e; cd $(REMOTE_DIR); make; sudo make install; \
+	ssh $(PI) 'set -e; cd $(REMOTE_DIR); make VERSION=$(VERSION); \
+		sudo make install VERSION=$(VERSION); \
 		sudo systemd-analyze verify /etc/systemd/system/dlby.service; \
 		sudo systemctl daemon-reexec; sudo systemctl restart systemd-journald; \
 		sudo systemctl enable dlby; sudo systemctl restart dlby; \
