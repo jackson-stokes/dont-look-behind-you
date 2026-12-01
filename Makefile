@@ -43,7 +43,8 @@ PRODUCT := $(BUILD)/dlby-super $(BUILD)/store $(BUILD)/fuse-hub $(BUILD)/cap-rad
 	$(BUILD)/cap-sonar $(BUILD)/alert
 
 BINS := $(PRODUCT) $(BUILD)/tools/fake-sensors $(BUILD)/tools/fake-child \
-	$(BUILD)/tools/dlby-logcat $(BUILD)/tools/fake-ld2451 $(BUILD)/tools/send-alert
+	$(BUILD)/tools/dlby-logcat $(BUILD)/tools/fake-ld2451 $(BUILD)/tools/send-alert \
+	$(BUILD)/tools/dlby-stamp
 
 TEST_SRC := $(wildcard tests/test_*.c)
 TESTS    := $(TEST_SRC:tests/%.c=$(BUILD)/tests/%)
