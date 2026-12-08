@@ -1,0 +1,1 @@
+segments=17 records=3718478 radar=143240 radar_left=153572 radar_targets=12512 sonar=3418518 alert=3146 gap_msg=1 gap_dropped=1 store_gap=1 other=0 bad=0 first_seq=1 last_seq=3718478 contiguous=1
