@@ -10,9 +10,12 @@
 
 #define RADAR_PERIOD_NS 100000000LL		/* 10 Hz */
 #define SONAR_PERIOD_NS  60000000LL		/* HC-SR04 needs >= 60 ms per ping */
-/* No valid frame for 3 s. With no targets the LD2451 sends one empty frame every
- * ~1.4 s (docs/evidence/sensor-check.txt); 3 s covers that plus one missed frame. */
-#define RADAR_LOSS_NS   3000000000LL
+/* No valid frame for 5 s. With no targets the LD2451 sends one empty frame every
+ * ~1.4 s (docs/evidence/sensor-check.txt), but in the 58 h soak both radars, with
+ * no bad frames, sometimes went 3.0-3.7 s between frames, and the old 3 s limit
+ * called that a loss 14 times (docs/evidence/soak/README.md). 5 s clears the worst
+ * gap seen (3676 ms); a real unplug now shows up to 5 s after the last frame. */
+#define RADAR_LOSS_NS   5000000000LL
 #define SONAR_LOSS_NS   (8 * SONAR_PERIOD_NS)	/* 8 pings = 480 ms */
 
 enum sensor {

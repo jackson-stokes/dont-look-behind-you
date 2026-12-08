@@ -226,7 +226,7 @@ Note in the commit or PR whether it was real capture (A) or fake-sensors (B).
 |---|---|---|
 | `E exec_failed name=cap-… err=No such file or directory`, then `child_disabled … code=78` | the symlink in `~/dlby-demo/bin` is missing or broken | `ls -lL ~/dlby-demo/bin`, fix the link, restart super |
 | `E heartbeat_lost name=cap-…` about 10 s after each start, then restarts | the capture process isn't calling `hb_init`/`hb_tick` | wire in `hb.h` (section 3A) |
-| `fuse-hub … W degraded lost=radar reason=stale` over and over | radar frames more than 3 s apart | collect evidence before changing anything (CLAUDE.md): `dmesg \| tail -50`, `ls -l /dev/ttyAMA*`, and a bench capture as in `docs/evidence/sensor-check.txt` |
+| `fuse-hub … W degraded lost=radar reason=stale` over and over | radar frames more than 5 s apart | collect evidence before changing anything (CLAUDE.md): `dmesg \| tail -50`, `ls -l /dev/ttyAMA*`, and a bench capture as in `docs/evidence/sensor-check.txt` |
 | radar never reaches `sensor_up` | no valid radar messages reach the hub | same evidence as above, plus `fuse-hub … W bad_msg` lines if there are any |
 | `listen_failed` or `log_open_failed` | permissions or leftovers in `~/dlby-demo` | `rm -rf ~/dlby-demo/log ~/dlby-demo/run` and start again |
 | `pgrep -x` returns more than one pid | a process left over from an earlier take | `pgrep -a fuse-hub`, kill the old one, retake |
