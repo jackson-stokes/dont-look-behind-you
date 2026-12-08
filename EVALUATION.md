@@ -41,7 +41,12 @@ All values are from the 30-minute `report_child` lines, n = 116–117 per proces
 - **CPU:** the system averaged **0.13%** (max 0.4%). systemd counted 5 min 54 s of CPU for the whole tree.
 - **Temperature and memory:** 40.3–43.6 °C. Available memory stayed between 3.67 and 3.69 GB.
 
-*(A plot of these series is still to come. It will be a flat line for every process.)*
+![Per-process RSS and CPU over the soak](docs/evidence/soak/footprint.png)
+
+The plot and `footprint.csv` are made by `tools/soak-plot.py docs/evidence/soak/journal-final.log docs/evidence/soak`.
+- **RSS** is flat for every process.
+- **CPU per 30-minute interval** stays under 0.07% for every process.
+- **The CPU dip in store and fuse-hub at hours 54–58** is the 4-hour right-radar outage (Dec 7 18:25–22:31): fewer radar messages to fuse and store.
 
 ### Fault injection
 Each row of DESIGN.md §3, and whether the soak exercised it:
