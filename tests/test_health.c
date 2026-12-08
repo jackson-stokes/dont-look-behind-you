@@ -77,7 +77,7 @@ static void test_radar_loss_boundary(void)
 {
 	struct health h;
 
-	CHECK(RADAR_LOSS_NS == 3000 * MS);
+	CHECK(RADAR_LOSS_NS == 5000 * MS);
 	health_init(&h);
 	health_rx(&h, SENSOR_RADAR, 0);
 	CHECK(health_tick(&h, RADAR_LOSS_NS) == 0);
@@ -109,6 +109,23 @@ static void test_empty_frame_rate_keeps_radar_up(void)
 	/* frames stop: lost exactly one timeout after the last */
 	CHECK(health_tick(&h, prev + RADAR_LOSS_NS) == 0);
 	CHECK(health_tick(&h, prev + RADAR_LOSS_NS + 1) == (1u << SENSOR_RADAR));
+}
+
+/* Soak: a healthy radar, no bad frames, went up to 3676 ms between frames
+ * (docs/evidence/soak/README.md). That gap must not count as a loss. */
+static void test_soak_gap_keeps_radar_up(void)
+{
+	const int64_t gap = 3676 * MS;
+	struct health h;
+	int64_t t;
+
+	health_init(&h);
+	CHECK(health_rx(&h, SENSOR_RADAR, 0));
+	for (t = 50 * MS; t < gap; t += 50 * MS)
+		CHECK(health_tick(&h, t) == 0);
+	CHECK(!health_rx(&h, SENSOR_RADAR, gap));	/* still up: no "came up" */
+	CHECK(health_tick(&h, gap) == 0);
+	CHECK(h.up[SENSOR_RADAR]);
 }
 
 static void test_eof_loses_at_once(void)
@@ -163,6 +180,7 @@ int main(void)
 	RUN(test_sonar_loss_boundary);
 	RUN(test_radar_loss_boundary);
 	RUN(test_empty_frame_rate_keeps_radar_up);
+	RUN(test_soak_gap_keeps_radar_up);
 	RUN(test_eof_loses_at_once);
 	RUN(test_both_stale_together);
 	RUN(test_recovery);

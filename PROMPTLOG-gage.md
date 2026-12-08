@@ -9,13 +9,14 @@ copied out at each milestone.
 |---|---|---|
 | 1 | From a bike to a car | revised plan |
 | 2 | Two radars vs. two cooperating sensors | revised plan |
-| 3 | Garbled serial monitor | tool-output debugging loop |
+| 3 | The 3 s radar limit was too tight | tool-output debugging loop with real hardware evidence; change agreed across the ownership boundary |
 | 4 | "RADAR no data" that wasn't true | tool-output debugging loop with real hardware evidence; rejected diff |
 | 5 | The radar is slower than the hub expected | evidence across the ownership boundary |
 | 6 | fuse-hub ignores sonar flags | review of my partner's work |
 | 7 | Restarts that seemed to be missing | tool-output debugging loop with real hardware evidence |
 | 8 | config.txt sections on the Pi | tool-output debugging loop |
 | 9 | "There are two radars on there" | agent error caught from hardware behaviour; revised plan |
+| 10 | LEDs on the side mirrors | rejected diff |
 
 ---
 
@@ -49,12 +50,21 @@ cooperating, and the left radar adds coverage (844fc43).
 was right that a car needs both sides covered. Doing both, with cooperation on the
 right where the right-hook happens, kept the requirement and the real use case.
 
-## 3. Garbled serial monitor (tool-output debugging loop)
-**Saw:** unreadable characters in the Arduino IDE serial monitor on Windows.
-**Agent:** matched it to a baud mismatch; the sketch logs at 115200.
-**Changed:** set the monitor to 115200; output readable on the next capture.
-**My take:** Small, but it's the habit I want: check the boring setting before
-blaming the hardware.
+## 3. The 3 s radar limit was too tight (hardware evidence; across the boundary)
+**Evidence:** the 58 h soak (docs/evidence/soak/) logged 14 `radar_silent` /
+`radar_back` pairs that nobody caused, 6 on the right radar and 8 on the left, each
+with `silent_ms` between 3032 and 3676 and the radar back in the same second.
+**Agent:** first guessed a loose pin-29 jumper. The exit counters ruled that out:
+`bad_payload=0 bad_len=0 bad_tail=0` over 297 000 frames on both radars, and the
+left radar's wires weren't being touched. So the LD2451 itself sometimes leaves
+3.0-3.7 s between empty frames, and the 3 s loss limit (RADAR_LOSS_NS in
+src/hub/health.h, Jackson's) was calling a healthy radar lost.
+**Changed:** I took the evidence to Jackson and he agreed; the agent then planned
+the change and I approved it. RADAR_LOSS_NS went from 3 s to 5 s, a new test
+(test_soak_gap_keeps_radar_up) pins the 3676 ms gap, and DESIGN.md and DEMO.md
+were updated. make test and make asan passed on the Pi before the commit (90d9f9c).
+Cost: a real unplug now takes up to 5 s to show as degraded.
+**My take:** 
 
 ## 4. "RADAR no data" that wasn't true (hardware evidence; rejected diff)
 **Evidence:** bench capture (docs/evidence/sensor-check.txt): `RADAR no data`
@@ -87,7 +97,11 @@ reporting `SONAR_NO_ECHO` every ping would never be declared lost.
 high, so the hub's 8-ping staleness detects it. An echo wider than 25 ms is still
 sent with `SONAR_NO_ECHO` (alive, nothing in range). Alternative for Jackson: have
 the hub read the flags.
-**Answer from Jackson:** (pending; PR review)
+**Answer from Jackson:** given in his code rather than in words: he kept health
+detecting a dead sonar by silence, which
+is what cap-sonar relies on, and made fusion read the flags: in his fusion state
+machine (e47aeae, src/hub/fuse.c:61) a ping only counts as a zone hit when it has
+neither `SONAR_NO_ECHO` nor `SONAR_STUCK_HIGH`.
 **Changed:** cap-sonar (0590067); verified on the Pi: open air gave `far=11`,
 `missed=0`, no false `sonar_lost`.
 **My take:** Going quiet was the smallest change that stayed inside my folder and
@@ -131,3 +145,19 @@ shows degraded/recover for each side (docs/evidence/m3-demo-pi.txt, 08bb301).
 it against what I'd wired. The hardware behaviour exposed it: a pulled wire with
 no reaction meant the software wasn't reading it. Since then I state the wiring
 up front.
+
+## 10. LEDs on the side mirrors (rejected diff)
+**Asked:** a short README for the project.
+**Agent:** wrote it as a right-side-only device, a framing it had chosen without
+asking me even though both radars were wired and read. I called that out: "why are
+you specifying right side when we have two sensors? I am getting real sick of you
+making these decisions withoiut my approval." Then I told it to fix the framing
+everywhere, and it proposed this diff to PROBLEM.md:
+`with an alert LED on the dash or right A-pillar.` -> `with an alert LED on the dash.`
+**Rejected:** "the leds will be on the side mirrors like on a regular car." The
+diff was never written.
+**Changed:** PROBLEM.md, README.md, CLAUDE.md, DESIGN.md and docs/HARDWARE.md now
+say both sides are watched, the right side also has the ultrasonic, and the alert
+is an LED on each side mirror like a factory blind-spot light (af6127d). The
+agent now asks before any framing or design change.
+**My take:** 

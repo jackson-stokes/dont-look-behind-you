@@ -1,0 +1,58 @@
+Fusion walk-up on the Pi, installed service (497e09f), Pi 5 "hoopty", 2026-12-05 (Gage)
+======================================================================================
+Purpose: check that per-side fusion changes state on real targets from both
+radars and the ultrasonic, and that alert follows every change. Run right
+before the 48 h soak, in the soak spot.
+
+Setup: `sudo make install`, dlby.service started by systemd (root, sched=fifo),
+all six children: store, fuse-hub, alert, cap-radar (right, /dev/ttyAMA2),
+cap-radar-left (/dev/ttyAMA4), cap-sonar (beside the right radar). One person
+walked toward the right radar until beside the ultrasonic, then toward the
+left radar, twice each.
+
+Command:
+  systemctl is-enabled dlby; sudo systemctl start dlby && journalctl -u dlby -f --no-pager | grep --line-buffered -E 'I target|state side=|pattern side='
+
+Output (unedited):
+enabled
+Dec 05 12:34:00 hoopty dlby-super[2174]: fuse-hub[2174] I state side=right from=BLIND to=DEG_CLEAR
+Dec 05 12:34:00 hoopty dlby-super[2175]: alert[2175] I pattern side=right state=DEG_CLEAR t_ms=118
+Dec 05 12:34:00 hoopty dlby-super[2175]: alert[2175] I pattern side=left state=BLIND t_ms=118
+Dec 05 12:34:00 hoopty dlby-super[2174]: fuse-hub[2174] I state side=right from=DEG_CLEAR to=DEG_IN_ZONE
+Dec 05 12:34:00 hoopty dlby-super[2175]: alert[2175] I pattern side=right state=DEG_IN_ZONE t_ms=178
+Dec 05 12:34:01 hoopty dlby-super[2174]: fuse-hub[2174] I state side=left from=BLIND to=CLEAR
+Dec 05 12:34:01 hoopty dlby-super[2175]: alert[2175] I pattern side=left state=CLEAR t_ms=557
+Dec 05 12:34:01 hoopty dlby-super[2174]: fuse-hub[2174] I state side=right from=DEG_IN_ZONE to=CLEAR
+Dec 05 12:34:01 hoopty dlby-super[2175]: alert[2175] I pattern side=right state=CLEAR t_ms=877
+Dec 05 12:34:06 hoopty dlby-super[2176]: cap-radar[2176] I target n=1 range_cm=200 speed_cms=-83 angle_deg=-2 count=1
+Dec 05 12:34:06 hoopty dlby-super[2174]: fuse-hub[2174] I state side=right from=CLEAR to=IN_ZONE
+Dec 05 12:34:06 hoopty dlby-super[2175]: alert[2175] I pattern side=right state=IN_ZONE t_ms=6316
+Dec 05 12:34:07 hoopty dlby-super[2177]: cap-radar-left[2177] I target n=1 range_cm=200 speed_cms=-83 angle_deg=-56 count=1
+Dec 05 12:34:07 hoopty dlby-super[2174]: fuse-hub[2174] I state side=left from=CLEAR to=APPROACHING
+Dec 05 12:34:07 hoopty dlby-super[2175]: alert[2175] I pattern side=left state=APPROACHING t_ms=6415
+Dec 05 12:34:10 hoopty dlby-super[2174]: fuse-hub[2174] I state side=left from=APPROACHING to=CLEAR
+Dec 05 12:34:10 hoopty dlby-super[2175]: alert[2175] I pattern side=left state=CLEAR t_ms=10308
+Dec 05 12:34:12 hoopty dlby-super[2174]: fuse-hub[2174] I state side=right from=IN_ZONE to=CLEAR
+Dec 05 12:34:12 hoopty dlby-super[2175]: alert[2175] I pattern side=right state=CLEAR t_ms=11808
+Dec 05 12:34:13 hoopty dlby-super[2174]: fuse-hub[2174] I state side=left from=CLEAR to=APPROACHING
+Dec 05 12:34:13 hoopty dlby-super[2175]: alert[2175] I pattern side=left state=APPROACHING t_ms=13108
+Dec 05 12:34:13 hoopty dlby-super[2174]: fuse-hub[2174] I state side=right from=CLEAR to=IN_ZONE
+Dec 05 12:34:13 hoopty dlby-super[2175]: alert[2175] I pattern side=right state=IN_ZONE t_ms=13148
+Dec 05 12:34:17 hoopty dlby-super[2174]: fuse-hub[2174] I state side=left from=APPROACHING to=CLEAR
+Dec 05 12:34:17 hoopty dlby-super[2175]: alert[2175] I pattern side=left state=CLEAR t_ms=17148
+^C
+
+Result:
+- Right side (radar + ultrasonic): first seen at 2 m approaching at 0.83 m/s,
+  already inside the 0.2-4.3 m zone, and the ultrasonic confirmed it, so
+  CLEAR -> IN_ZONE directly; cleared, then IN_ZONE again on the second approach.
+- Left side (radar only): CLEAR -> APPROACHING, cleared, APPROACHING again.
+- alert logged a matching pattern for every state change, 0-40 ms after it.
+- At startup, before the right radar was up, the ultrasonic alone gave
+  DEG_IN_ZONE: it sees a fixed object within ~4 m in the soak spot.
+
+Not covered here:
+- Right-side CLEAR -> APPROACHING -> IN_ZONE: needs a first detection beyond
+  ~4.3 m.
+- The physical LEDs and buzzer: the log shows the patterns alert chose, not
+  the GPIO levels.

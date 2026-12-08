@@ -16,7 +16,7 @@ Storage is deliberately off the alert path, so a slow SD write can never delay a
 | `cap-radar` | Gage | reads and parses radar frames (right radar, UART2) | FIFO 60 |
 | `cap-radar-left` | Gage | the same binary for the left radar (UART4); radar only, no ultrasonic on the left | FIFO 60 |
 | `cap-sonar` | Gage | 60 ms trigger, kernel-stamped echo edges | FIFO 60 |
-| `fuse-hub` | Jackson | fusion state machine; own staleness timeout per sensor (each radar 3 s, ultrasonic 8 pings, or EOF) | FIFO 70 |
+| `fuse-hub` | Jackson | fusion state machine; own staleness timeout per sensor (each radar 5 s, ultrasonic 8 pings, or EOF) | FIFO 70 |
 | `alert` | Jackson | LED and buzzer patterns | FIFO 80 |
 | `store` | Jackson | power-cut-safe append log | OTHER, nice +5 |
 | `status-lcd` | Jackson | bench LCD, kept apart from `alert` | OTHER |
@@ -45,7 +45,7 @@ While both sensors are healthy, the radar alone raises the early APPROACHING war
 LED) but IN_ZONE (buzzer) needs the ultrasonic to confirm the radar's track; if one is lost,
 the survivor still warns in the degraded pattern. `fuse-hub` starts in BLIND, then moves
 to the normal states once both sensors report, or to the matching DEG state if one reports
-and the other stays silent past its loss timeout (radar 3 s, ultrasonic 8 pings).
+and the other stays silent past its loss timeout (radar 5 s, ultrasonic 8 pings).
 
 An ultrasonic ping with no echo inside 4.3 m means "nothing in zone", and IN_ZONE needs
 2 of the last 3 pings, so a single dropout doesn't flicker the alert. The buzzer has a
@@ -126,8 +126,8 @@ per 10 s with a `count=` field.
 
 | Component | Failure | Detection | Response | Log line |
 |---|---|---|---|---|
-| radar | dead or unplugged | no valid frame 3 s | DEG; ultrasonic alone | `fuse-hub[415] W degraded lost=radar` |
-| left radar | dead or unplugged | no valid frame 3 s | DEG; left side unwatched, right side unaffected | `fuse-hub[415] W degraded lost=radar_left` |
+| radar | dead or unplugged | no valid frame 5 s | DEG; ultrasonic alone | `fuse-hub[415] W degraded lost=radar` |
+| left radar | dead or unplugged | no valid frame 5 s | DEG; left side unwatched, right side unaffected | `fuse-hub[415] W degraded lost=radar_left` |
 | ultrasonic | dead, unplugged, echo stuck high | no echo edge for 8 pings, or high > 60 ms | DEG; radar alone. Stuck-high needs power cycle | `cap-sonar[413] W sonar_lost reason=no_echo` |
 | all sensors | lost together | all of the above | BLIND | `fuse-hub[415] E blind lost=radar,sonar,radar_left` |
 | `cap-*` process | crash or hang | hub staleness/EOF; super SIGCHLD/heartbeat | hub → DEG at once; super restarts; reconnect restores | `fuse-hub[415] W degraded lost=radar reason=stale` |
@@ -168,7 +168,7 @@ ext4's journal keeps the file system consistent; the CRCs make our records trust
 | car in traffic | empty lot, slow passes | low-speed claims only |
 | live sensors | replay (Jackson is remote) | tests logic, not sensing |
 | FIFO for range | FIFO for latency | claim narrowed (§2 C) |
-| radar ~10 Hz | ~1.4 s per empty frame on bench | loss timeout raised to 3 s; a dead radar takes up to 3 s to show as DEG |
+| radar ~10 Hz | ~1.4 s per empty frame on bench | loss timeout 5 s: the 58 h soak saw healthy gaps up to 3.7 s (`docs/evidence/soak/`), so 3 s gave false losses; a dead radar takes up to 5 s to show as DEG |
 
 ## 6. Evaluation plan
 
