@@ -26,6 +26,10 @@
  * left radar's pass is offset by $FAKE_PASS_LEFT_OFFSET_S (default half the
  * period). The sonar is on the right side, with the right radar.
  *
+ * SIGUSR1 toggles a pulled cable (tools/fault-inject.sh unplug_* / replug_*):
+ * it stops sending but keeps its heartbeat and connection, as the real capture
+ * processes do, and logs fake_unplugged / fake_replugged.
+ *
  * Exit: 0 (also on SIGTERM or super gone in demo mode), 64 usage, 78 bad socket
  * path or pass setting, 70 other.
  */
@@ -66,11 +70,18 @@ struct pass {
 };
 
 static volatile sig_atomic_t stop;
+static volatile sig_atomic_t usr1;	/* SIGUSR1s so far: odd = unplugged */
 
 static void on_term(int sig)
 {
 	(void)sig;
 	stop = 1;
+}
+
+static void on_usr1(int sig)
+{
+	(void)sig;
+	usr1 = usr1 + 1;
 }
 
 static int parse_secs(const char *s, int64_t *ns)
@@ -209,7 +220,7 @@ int main(int argc, char **argv)
 	int64_t last_empty = 0;		/* valid once have_empty */
 	uint64_t sent = 0;
 	uint32_t seq;
-	bool radar, left, demo, send, have_empty = false;
+	bool radar, left, demo, send, have_empty = false, unplugged = false;
 	int r, min_cm;
 
 	demo = argc == 1 && (strcmp(base, "cap-radar") == 0 || strcmp(base, "cap-radar-left") == 0 ||
@@ -246,6 +257,11 @@ int main(int argc, char **argv)
 		log_msg(LOG_E, "sigaction_failed err=%s", strerror(errno));
 		return EX_SOFTWARE;
 	}
+	sa.sa_handler = on_usr1;	/* sleep_until resumes after it */
+	if (sigaction(SIGUSR1, &sa, NULL) < 0) {
+		log_msg(LOG_E, "sigaction_failed err=%s", strerror(errno));
+		return EX_SOFTWARE;
+	}
 	if (ipc_conn_init(&c, "fuse-hub") < 0) {
 		log_msg(LOG_E, "bad_sock_path err=%s", strerror(errno));
 		return EX_CONFIG;
@@ -264,6 +280,17 @@ int main(int argc, char **argv)
 		if (hb_readable(&hb) < 0 || hb_tick(&hb, now) < 0) {
 			log_msg(LOG_W, "super_lost err=%s", strerror(errno));
 			break;
+		}
+		/* SIGUSR1 toggles a pulled cable: keep heartbeating, send nothing. */
+		if (((usr1 & 1) != 0) != unplugged) {
+			unplugged = !unplugged;
+			log_msg(LOG_I, unplugged ? "fake_unplugged" : "fake_replugged");
+		}
+		if (unplugged) {
+			r = sleep_until(deadline + period);
+			if (r != 0)
+				goto sleep_fail;
+			continue;
 		}
 		send = true;
 		r = 0;
