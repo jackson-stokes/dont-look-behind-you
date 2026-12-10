@@ -1,7 +1,7 @@
 # Evaluation: Don't Look Behind You
 
-Other sections (latency under load, the SCHED_FIFO comparison, the domain metric,
-limitations) are still to come.
+Still to come: latency under CPU load, the SCHED_FIFO vs normal scheduling
+comparison (mechanism C), and the domain metric.
 
 ## 48-hour soak
 **Raw evidence:** `docs/evidence/soak/`: the journal, `dlby-logcat` output and the
@@ -82,3 +82,21 @@ From the end-of-soak histograms (`final=1` lines):
 | cap-sonar → fuse-hub | 3 418 518 | 57.9 ms | 57.9 ms | 57.9 ms |
 
 **The sonar path is the slow one.** cap-sonar classifies each ping at the *next* 60 ms tick, so every reading reaches the hub about one tick late. State changes caused by the sonar inherit that delay, which is why reading origin → GPIO write has a p99 of 57.8 ms. This comes from cap-sonar's design, not from scheduling. These are idle-CPU numbers; the loaded runs and the SCHED_FIFO comparison are in their own section.
+
+## Limitations
+Stated against the constraints and substitutions in DESIGN.md §5.
+
+- **Radar range on cyclists is unproven.** The go/no-go test from PROBLEM.md, a cyclist passing at ≥ 20 m, hasn't been run. The furthest detection we've logged is a person on foot at 9 m (`docs/evidence/radar-targets-pi.txt`).
+- **Coarse radar data.** The LD2451 reports whole metres and whole km/h, and only targets moving toward it. A slow cyclist can't be told from a walker.
+- **Only one ultrasonic.** The left side gets the radar's APPROACHING warning only, never a confirmed IN_ZONE.
+- **The HC-SR04 is not waterproof.** The JSN-SR04T for an outdoor pod wasn't fitted, so all ultrasonic results are from indoors.
+- **Never mounted on a car.**
+  - Every run was on a bench, indoors, on wall power.
+  - The 12 V supply, the cable runs to the pods, and the car's own motion are untested.
+  - We have no measurements while driving.
+- **Sonar latency.** cap-sonar classifies each ping at the next 60 ms tick, so every ultrasonic reading reaches fusion about 58 ms late. That is the end-to-end p99 in the soak.
+- **Single-sensor warnings can false-alarm.** In degraded mode the ultrasonic alone warns. In the soak spot it saw a fixed object within about 4 m, so with the right radar unplugged the right side sat in `DEG_IN_ZONE`.
+- **The 5 s radar-loss limit** came from the soak, which ran the 3 s build. It hasn't had its own long run, and a real unplug now takes up to 5 s to show as degraded.
+- **Faults injected on the real system:** in the soak, these were limited to sensor unplugs and `kill -9 cap-sonar`. The other rows of DESIGN.md §3 are covered by the end-to-end tests with fake sensors (`hub_e2e`, `super_e2e`, `store_e2e`, `alert_e2e`, `test_seglog`), not on the installed service. The hardware watchdog (systemd itself hanging) is untested.
+- **The mirror LEDs and buzzer weren't wired during the soak.** The soak shows the patterns alert chose and its `write_errs=0`, not light on a mirror.
+- **Stock kernel.** It isn't PREEMPT_RT, so non-preemptible kernel sections are unbounded. SCHED_FIFO bounds scheduling delay, not those.
